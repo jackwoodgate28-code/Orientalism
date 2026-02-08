@@ -1,0 +1,452 @@
+import React, { useState, useEffect, useRef } from 'react';
+import { Move, X, ZoomIn, ZoomOut, RefreshCw, Maximize2 } from 'lucide-react';
+
+/**
+ * ORIENTALISM INFOGRAPHIC - V4
+ * * Updates:
+ * - Fix: Click vs Drag sensitivity (increased tolerance).
+ * - Fix: Text visibility. Nodes now use min-width/min-height and expand to fit text.
+ * - Fix: Popup positioning centers on screen initially.
+ * - Style: Nodes are now adaptive ovals/circles depending on content length.
+ */
+
+// --- DATA STRUCTURE ---
+const DATA = {
+  id: "root",
+  label: "ORIENTALISM",
+  subLabel: "Edward Said",
+  type: "core",
+  description: "A foundational text examining how the West perceives, describes, and controls the East.",
+  children: [
+    {
+      id: "view",
+      label: "THE WEST'S VIEW",
+      type: "major",
+      description: "The artificial distinction created between East and West.",
+      children: [
+        { id: "view-1", label: "THE BINARY", type: "minor", description: "The West (Occident) is seen as modern & rational. The East (Orient) is seen as strange & backwards." },
+        { id: "view-2", label: "EXOTICISM", type: "minor", description: "The East is romanticized as mysterious and exotic, rather than understood as a real place." },
+        { id: "view-3", label: "IMAGINATION", type: "minor", description: "These views are based on Western imagination and stereotypes, not reality." }
+      ]
+    },
+    {
+      id: "power",
+      label: "KNOWLEDGE & POWER",
+      type: "major",
+      description: "How scholarly study was used as a tool for political control.",
+      children: [
+        { id: "power-1", label: "CONTROL", type: "minor", description: "To 'know' the East was to have power over it. Knowledge justified rule." },
+        { id: "power-2", label: "COLONIALISM", type: "minor", description: "This intellectual framework supported and justified actual physical colonization." },
+        { id: "power-3", label: "AUTHORITY", type: "minor", description: "The West claimed the authority to speak FOR the East." }
+      ]
+    },
+    {
+      id: "other",
+      label: "THE 'OTHER'",
+      type: "major",
+      description: "The psychological separation of 'Us' vs 'Them'.",
+      children: [
+        { id: "other-1", label: "IDENTITY", type: "minor", description: "The West defined itself by what it was NOT (the East). Defining the 'Other' strengthens the 'Self'." },
+        { id: "other-2", label: "HOMOGENEITY", type: "minor", description: "The entire East was lumped into one group, ignoring vast differences between cultures." }
+      ]
+    },
+    {
+      id: "discourse",
+      label: "DISCOURSE",
+      type: "major",
+      description: "A system of thought that becomes accepted truth.",
+      children: [
+        { id: "disc-1", label: "ACCEPTED TRUTH", type: "minor", description: "Orientalism became the standard way of thinking/talking, making it hard to challenge." },
+        { id: "disc-2", label: "ENDURANCE", type: "minor", description: "Even after empires fell, these patterns remain in media, politics, and education." }
+      ]
+    },
+    {
+      id: "racism",
+      label: "RACISM",
+      type: "major",
+      description: "The negative tropes used to suppress Eastern peoples.",
+      children: [
+        { id: "race-1", label: "INFERIORITY", type: "minor", description: "Easterners depicted as irrational, lazy, or dangerous." },
+        { id: "race-2", label: "PATERNALISM", type: "minor", description: "The belief that the East 'needs' the West to manage it." }
+      ]
+    },
+    {
+      id: "solution",
+      label: "CHALLENGING IT",
+      type: "major",
+      description: "Said's proposed path forward.",
+      children: [
+        { id: "sol-1", label: "SELF-VOICE", type: "minor", description: "Cultures must represent themselves, not be defined by outsiders." },
+        { id: "sol-2", label: "QUESTIONING", type: "minor", description: "We must critically analyze how media and governments portray foreign cultures." }
+      ]
+    }
+  ]
+};
+
+// --- UTILS ---
+
+const flattenData = (root) => {
+  let nodes = [];
+  let links = [];
+
+  // Add root
+  nodes.push({ ...root, x: 0, y: 0, level: 0 });
+
+  root.children.forEach((major, i, arr) => {
+    const angle = (i / arr.length) * 2 * Math.PI;
+    const radius = 400; // Radius
+    nodes.push({ 
+      ...major, 
+      x: Math.cos(angle) * radius, 
+      y: Math.sin(angle) * radius, 
+      level: 1
+    });
+    links.push({ source: root.id, target: major.id });
+
+    major.children.forEach((minor, j, minArr) => {
+      // Fan out minor nodes
+      const offsetAngle = angle + ((j - minArr.length/2 + 0.5) * 0.35); 
+      const minRadius = 650; // Radius
+      nodes.push({ 
+        ...minor, 
+        x: Math.cos(offsetAngle) * minRadius, 
+        y: Math.sin(offsetAngle) * minRadius, 
+        level: 2 
+      });
+      links.push({ source: major.id, target: minor.id });
+    });
+  });
+
+  return { nodes, links };
+};
+
+const Node = ({ node, isSelected, onMouseDown }) => {
+  // Config based on hierarchy
+  let baseClasses = "";
+  let textClasses = "";
+  let colorClasses = "";
+  
+  if (node.level === 0) { // Root
+    baseClasses = "min-w-[14rem] min-h-[14rem] p-6"; 
+    textClasses = "text-5xl";
+    colorClasses = "bg-white text-black border-blue-500";
+  } else if (node.level === 1) { // Major
+    baseClasses = "min-w-[10rem] min-h-[10rem] p-4"; 
+    textClasses = "text-xl";
+    colorClasses = "bg-zinc-900 text-white border-white";
+  } else { // Minor
+    baseClasses = "min-w-[6rem] min-h-[6rem] px-6 py-3";
+    textClasses = "text-sm";
+    colorClasses = "bg-black text-gray-300 border-gray-600";
+  }
+
+  return (
+    <div
+      className={`absolute transform -translate-x-1/2 -translate-y-1/2 cursor-grab active:cursor-grabbing group z-10`}
+      style={{ left: node.x, top: node.y }}
+      onMouseDown={(e) => onMouseDown(e, node.id)}
+    >
+      {/* The Bubble - Now uses flex and min-dimensions to adapt to text width */}
+      <div className={`
+        ${baseClasses} rounded-full flex flex-col items-center justify-center text-center
+        border-2 shadow-[0_0_15px_rgba(0,0,0,0.5)]
+        transition-all duration-300 
+        ${colorClasses}
+        ${isSelected ? 'scale-110 ring-4 ring-blue-500/50 shadow-[0_0_30px_rgba(59,130,246,0.5)] z-50' : 'hover:scale-105 hover:border-blue-400'}
+      `}>
+        {/* Text Container: nowrap ensures single line, but no overflow-hidden so it expands container */}
+        <span className={`${textClasses} whitespace-nowrap font-bold leading-none font-rajdhani uppercase tracking-wider select-none`}>
+          {node.label}
+        </span>
+        
+        {node.subLabel && (
+          <span className="text-xs whitespace-nowrap opacity-70 font-rajdhani mt-2 tracking-widest">{node.subLabel}</span>
+        )}
+      </div>
+    </div>
+  );
+};
+
+const DraggablePopup = ({ node, onClose }) => {
+  // Center initial position
+  const [position, setPosition] = useState({ x: 0, y: 0 });
+  const dragging = useRef(false);
+  const dragStart = useRef({ x: 0, y: 0 });
+  const popupRef = useRef(null);
+
+  useEffect(() => {
+    // Center logic on mount
+    setPosition({
+        x: window.innerWidth / 2 - 160, // 160 is half of w-80 (320px)
+        y: window.innerHeight / 2 - 150
+    });
+  }, []);
+
+  const handleMouseDown = (e) => {
+    dragging.current = true;
+    dragStart.current = { x: e.clientX - position.x, y: e.clientY - position.y };
+  };
+
+  useEffect(() => {
+    const handleMouseMove = (e) => {
+      if (dragging.current) {
+        setPosition({
+          x: e.clientX - dragStart.current.x,
+          y: e.clientY - dragStart.current.y
+        });
+      }
+    };
+    const handleMouseUp = () => {
+      dragging.current = false;
+    };
+
+    window.addEventListener('mousemove', handleMouseMove);
+    window.addEventListener('mouseup', handleMouseUp);
+    return () => {
+      window.removeEventListener('mousemove', handleMouseMove);
+      window.removeEventListener('mouseup', handleMouseUp);
+    };
+  }, [position]); // Add position dependency to keep closure fresh or rely on ref for start
+
+  if (!node) return null;
+
+  return (
+    <div 
+      ref={popupRef}
+      className="fixed w-80 bg-zinc-900/95 backdrop-blur-xl border border-blue-500/30 text-white rounded-xl shadow-2xl z-[100] animate-in fade-in zoom-in-95 duration-200 overflow-hidden"
+      style={{ left: position.x, top: position.y }}
+    >
+      {/* Header / Drag Handle */}
+      <div 
+        className="bg-white/5 p-3 flex justify-between items-center cursor-move border-b border-white/10"
+        onMouseDown={handleMouseDown}
+      >
+        <span className="text-xs font-rajdhani uppercase tracking-widest text-blue-400">Detailed View</span>
+        <button onClick={onClose} className="hover:text-red-400 transition-colors"><X size={16}/></button>
+      </div>
+
+      {/* Content */}
+      <div className="p-6">
+        <h3 className="text-2xl font-rajdhani font-bold mb-2 uppercase text-white">{node.label}</h3>
+        <div className="h-0.5 w-12 bg-blue-500 mb-4"></div>
+        <p className="font-rajdhani text-lg text-gray-300 leading-relaxed">
+          {node.description}
+        </p>
+      </div>
+    </div>
+  );
+};
+
+const App = () => {
+  // Load Font
+  useEffect(() => {
+    const link = document.createElement('link');
+    link.href = 'https://fonts.googleapis.com/css2?family=Rajdhani:wght@400;600;700&display=swap';
+    link.rel = 'stylesheet';
+    document.head.appendChild(link);
+    return () => document.head.removeChild(link);
+  }, []);
+
+  const [nodes, setNodes] = useState([]);
+  const [links, setLinks] = useState([]);
+  const [selectedNode, setSelectedNode] = useState(null);
+  
+  // Viewport State
+  const [offset, setOffset] = useState({ x: 0, y: 0 });
+  const [zoom, setZoom] = useState(0.7);
+  const containerRef = useRef(null);
+  
+  // Interaction Refs
+  const dragRef = useRef({ 
+    isDragging: false, 
+    startX: 0, 
+    startY: 0, 
+    initialOffset: {x:0, y:0}, 
+    nodeId: null,
+    hasMoved: false 
+  });
+
+  // Initialization
+  useEffect(() => {
+    const { nodes: initialNodes, links: initialLinks } = flattenData(DATA);
+    setNodes(initialNodes);
+    setLinks(initialLinks);
+    
+    // Center logic
+    if (containerRef.current) {
+        setOffset({ 
+            x: containerRef.current.clientWidth / 2, 
+            y: containerRef.current.clientHeight / 2 
+        });
+    }
+  }, []);
+
+  // --- Interaction Handlers ---
+
+  const handleMouseDown = (e, nodeId = null) => {
+    dragRef.current = {
+      isDragging: true,
+      startX: e.clientX,
+      startY: e.clientY,
+      initialOffset: { ...offset },
+      nodeId: nodeId,
+      hasMoved: false 
+    };
+  };
+
+  const handleMouseMove = (e) => {
+    if (!dragRef.current.isDragging) return;
+
+    const dx = e.clientX - dragRef.current.startX;
+    const dy = e.clientY - dragRef.current.startY;
+
+    // Tolerance check: Increased to 5px to prevent accidental drag detection
+    if (Math.abs(dx) > 5 || Math.abs(dy) > 5) {
+      dragRef.current.hasMoved = true;
+    }
+
+    if (dragRef.current.nodeId) {
+      // Dragging a specific Node
+      setNodes(prev => prev.map(n => 
+        n.id === dragRef.current.nodeId 
+          ? { ...n, x: n.x + dx / zoom, y: n.y + dy / zoom } 
+          : n
+      ));
+      dragRef.current.startX = e.clientX;
+      dragRef.current.startY = e.clientY;
+    } else {
+      // Panning Canvas
+      setOffset({
+        x: dragRef.current.initialOffset.x + dx,
+        y: dragRef.current.initialOffset.y + dy
+      });
+    }
+  };
+
+  const handleMouseUp = () => {
+    const { isDragging, hasMoved, nodeId } = dragRef.current;
+    
+    // If we started a drag on a node, but barely moved the mouse, treat it as a click
+    if (isDragging && !hasMoved && nodeId) {
+      const node = nodes.find(n => n.id === nodeId);
+      setSelectedNode(node);
+    }
+    
+    dragRef.current.isDragging = false;
+    dragRef.current.nodeId = null;
+  };
+
+  const handleZoom = (delta) => {
+    setZoom(prev => Math.min(Math.max(prev + delta, 0.2), 3));
+  };
+
+  return (
+    <div 
+      className="w-full h-screen bg-[#050505] text-white overflow-hidden relative font-rajdhani selection:bg-blue-500/30"
+      ref={containerRef}
+      onMouseMove={handleMouseMove}
+      onMouseUp={handleMouseUp}
+      onMouseLeave={handleMouseUp}
+      onMouseDown={(e) => handleMouseDown(e, null)}
+    >
+      {/* Background Grid */}
+      <div 
+        className="absolute inset-0 opacity-20 pointer-events-none"
+        style={{
+            backgroundImage: `
+              linear-gradient(to right, #333 1px, transparent 1px),
+              linear-gradient(to bottom, #333 1px, transparent 1px)
+            `,
+            backgroundSize: `${50 * zoom}px ${50 * zoom}px`,
+            transform: `translate(${offset.x % (50*zoom)}px, ${offset.y % (50*zoom)}px)`
+        }}
+      />
+
+      {/* Render Layer */}
+      <div 
+        className="absolute w-full h-full origin-top-left will-change-transform"
+        style={{ transform: `translate(${offset.x}px, ${offset.y}px) scale(${zoom})` }}
+      >
+        {/* Connections */}
+        <svg className="absolute top-0 left-0 overflow-visible pointer-events-none -translate-x-[5000px] -translate-y-[5000px] w-[10000px] h-[10000px]">
+          <g transform="translate(5000, 5000)">
+            {links.map((link, i) => {
+              const source = nodes.find(n => n.id === link.source);
+              const target = nodes.find(n => n.id === link.target);
+              if (!source || !target) return null;
+
+              return (
+                <line
+                  key={i}
+                  x1={source.x}
+                  y1={source.y}
+                  x2={target.x}
+                  y2={target.y}
+                  stroke={source.level === 0 ? "#3b82f6" : "#555"}
+                  strokeOpacity={source.level === 0 ? 0.5 : 0.3}
+                  strokeWidth={source.level === 0 ? 3 : 1}
+                />
+              );
+            })}
+          </g>
+        </svg>
+
+        {/* Nodes */}
+        {nodes.map(node => (
+          <Node 
+            key={node.id} 
+            node={node} 
+            isSelected={selectedNode?.id === node.id}
+            onMouseDown={handleMouseDown}
+          />
+        ))}
+      </div>
+
+      {/* Foreground UI */}
+      <div className="absolute top-8 left-8 pointer-events-none">
+        <h1 className="text-6xl font-bold uppercase tracking-tighter text-transparent bg-clip-text bg-gradient-to-r from-white to-gray-500 drop-shadow-sm">Orientalism</h1>
+        <div className="flex items-center space-x-2 text-blue-400 mt-2">
+           <div className="w-2 h-2 bg-blue-500 rounded-full animate-pulse"></div>
+           <span className="text-sm tracking-widest uppercase">Interactive Data Map</span>
+        </div>
+      </div>
+
+      <div className="absolute top-8 right-8 flex space-x-2 pointer-events-auto">
+        <button onClick={() => handleZoom(-0.1)} className="p-3 bg-zinc-800 hover:bg-zinc-700 text-white rounded-lg border border-white/10 transition-all active:scale-95 shadow-lg">
+            <ZoomOut size={20} />
+        </button>
+        <button onClick={() => handleZoom(0.1)} className="p-3 bg-zinc-800 hover:bg-zinc-700 text-white rounded-lg border border-white/10 transition-all active:scale-95 shadow-lg">
+            <ZoomIn size={20} />
+        </button>
+        <button onClick={() => {
+            const { nodes: rNodes } = flattenData(DATA);
+            setNodes(rNodes);
+            setZoom(0.7);
+            setOffset({ x: containerRef.current.clientWidth/2, y: containerRef.current.clientHeight/2 });
+        }} className="p-3 bg-zinc-800 hover:bg-zinc-700 text-white rounded-lg border border-white/10 transition-all active:scale-95 shadow-lg" title="Reset">
+            <RefreshCw size={20} />
+        </button>
+      </div>
+
+      <div className="absolute bottom-8 left-8 text-sm text-gray-500 pointer-events-none">
+        <div className="flex items-center space-x-2 mb-2">
+            <Move size={14}/> <span>Drag nodes to rearrange</span>
+        </div>
+        <div className="flex items-center space-x-2">
+            <Maximize2 size={14}/> <span>Click nodes for details</span>
+        </div>
+      </div>
+
+      {/* Floating Info Popup */}
+      {selectedNode && (
+        <DraggablePopup 
+          node={selectedNode} 
+          onClose={() => setSelectedNode(null)} 
+        />
+      )}
+      
+    </div>
+  );
+};
+
+export default App;
